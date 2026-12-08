@@ -31,9 +31,9 @@ public class SettingsPage implements MainActivity.Page {
     private final ScrollView sv;
     private final TextView goalLabel, weightLabel, startLabel, endLabel, dndStartLabel, dndEndLabel;
     private final TextView nextText;
-    private final Switch swRemind, swDnd, swSound, swVibrate, swDrinkSound;
+    private final Switch swRemind, swDnd, swSound, swVibrate, swDrinkSound, swAllDay;
     private final EditText textEdit;
-    private final LinearLayout intervalBox, dndTimeRow, exactRow, strengthBox;
+    private final LinearLayout intervalBox, dndTimeRow, exactRow, strengthBox, timeRow;
 
     private final int[] INTERVALS = {30, 45, 60, 90, 120, 180};
 
@@ -83,9 +83,12 @@ public class SettingsPage implements MainActivity.Page {
         c2.addView(intervalBox);
 
         c2.addView(Ui.divider(a));
+        swAllDay = new Switch(a);
+        c2.addView(settingRow("全天提醒", "默认开启；关闭后才按下面的提醒时段生效", swAllDay));
+
         startLabel = valueTv();
         endLabel = valueTv();
-        LinearLayout timeRow = Ui.hrow(a);
+        timeRow = Ui.hrow(a);
         timeRow.addView(Ui.tv(a, "提醒时段", 13, Ui.TEXT, true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         timeRow.addView(stepper(() -> { Db.I.startHour = (Db.I.startHour + 23) % 24; changed(); },
@@ -137,9 +140,21 @@ public class SettingsPage implements MainActivity.Page {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         bp.setMargins(0, Ui.dp(a, 10), 0, 0);
         c2.addView(btnRow, bp);
+        LinearLayout extraRow = Ui.hrow(a);
+        extraRow.addView(Ui.button(a, "提醒 / 声音自检", Ui.SOFT, Ui.PRIMARY_DARK,
+                v -> Diagnose.selfTest(a)), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        extraRow.addView(new View(a), new LinearLayout.LayoutParams(Ui.dp(a, 8), 1));
+        extraRow.addView(Ui.button(a, "关闭电池优化", Ui.SOFT, Ui.PRIMARY_DARK,
+                v -> a.openBatterySettings()), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        xp.setMargins(0, Ui.dp(a, 8), 0, 0);
+        c2.addView(extraRow, xp);
         exactRow = Ui.hrow(a);
-        exactRow.addView(Ui.button(a, "开启精确闹钟权限", Ui.SOFT, Ui.PRIMARY_DARK,
-                v -> a.openExactSettings()), new LinearLayout.LayoutParams(0,
+        exactRow.addView(Ui.button(a, "通知 / 闹钟权限", Ui.SOFT, Ui.PRIMARY_DARK,
+                v -> a.openPermissionSettings()), new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -171,13 +186,6 @@ public class SettingsPage implements MainActivity.Page {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         sbp.setMargins(0, Ui.dp(a, 4), 0, 0);
         c3.addView(strengthBox, sbp);
-
-        TextView diag = Ui.button(a, "声音与振动自检", Ui.SOFT, Ui.PRIMARY_DARK,
-                v -> Diagnose.selfTest(a));
-        LinearLayout.LayoutParams dgp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        dgp.setMargins(0, Ui.dp(a, 8), 0, 0);
-        c3.addView(diag, dgp);
         root.addView(c3);
 
         // 4. 关于
@@ -185,13 +193,15 @@ public class SettingsPage implements MainActivity.Page {
         c4.addView(cardTitle("drop", "关于 · 喝水打卡 v1.0"));
         TextView about = Ui.tv(a, "纯本地运行，不联网、无广告、无会员、不上传任何数据。\n"
                 + "饮品与杯量在「今日」页管理，健康记录在「日历」页，备份在「统计」页。\n"
-                + "提醒基于系统闹钟，重启手机后自动恢复。", 12, Ui.SUB, false);
+                + "提醒基于系统闹钟，默认全天有效，重启后自动恢复。长期不响请关闭电池优化。",
+                12, Ui.SUB, false);
         about.setPadding(0, Ui.dp(a, 4), 0, 0);
         about.setLineSpacing(Ui.dp(a, 3), 1f);
         c4.addView(about);
         root.addView(c4);
 
         swRemind.setOnClickListener(v -> { Db.I.remindOn = swRemind.isChecked(); changed(); });
+        swAllDay.setOnClickListener(v -> { Db.I.allDay = swAllDay.isChecked(); changed(); });
         swDnd.setOnClickListener(v -> { Db.I.dndOn = swDnd.isChecked(); changed(); });
         swSound.setOnClickListener(v -> {
             Db.I.sound = swSound.isChecked();
@@ -202,7 +212,6 @@ public class SettingsPage implements MainActivity.Page {
             Db.I.vibrate = swVibrate.isChecked();
             changed();
             if (Db.I.vibrate) {
-                // 打开时立刻试振一下，开关是否生效当场就能感知。
                 boolean ok = Vibe.play(a);
                 String p = Vibe.problem(a);
                 Ui.toast(a, ok ? "已开启提醒振动（刚试振了一下）"
@@ -294,7 +303,7 @@ public class SettingsPage implements MainActivity.Page {
 
     private void changed() {
         Db.I.write();
-        Remind.schedule(a);
+        Remind.schedule(a, true);   // 设置变了，强制按新参数重排（否则会沿用旧的到点时间）
         Remind.onDataChanged(a);
         refresh();
     }
@@ -341,6 +350,7 @@ public class SettingsPage implements MainActivity.Page {
         dndStartLabel.setText(hh(Db.I.dndStart));
         dndEndLabel.setText(hh(Db.I.dndEnd));
         swRemind.setChecked(Db.I.remindOn);
+        swAllDay.setChecked(Db.I.allDay);
         swDnd.setChecked(Db.I.dndOn);
         swSound.setChecked(Db.I.sound);
         swVibrate.setChecked(Db.I.vibrate);
@@ -348,13 +358,24 @@ public class SettingsPage implements MainActivity.Page {
         if (!textEdit.getText().toString().equals(Db.I.remindText))
             textEdit.setText(Db.I.remindText);
         dndTimeRow.setVisibility(Db.I.dndOn ? View.VISIBLE : View.GONE);
-        long next = Remind.computeNext(System.currentTimeMillis());
-        nextText.setText(Db.I.remindOn
-                ? "下一次提醒：" + new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(next))
-                : "提醒已关闭");
-        AlarmManager am = (AlarmManager) a.getSystemService(Context.ALARM_SERVICE);
-        boolean can = Build.VERSION.SDK_INT < 31 || (am != null && am.canScheduleExactAlarms());
-        exactRow.setVisibility(can ? View.GONE : View.VISIBLE);
+        timeRow.setVisibility(Db.I.allDay ? View.GONE : View.VISIBLE);
+
+        long next = Remind.nextAt(a);
+        if (next <= 0 && Db.I.remindOn)
+            next = Remind.computeNext(System.currentTimeMillis());
+        if (Db.I.remindOn) {
+            long mins = Math.max(0, (next - System.currentTimeMillis()) / 60000L);
+            boolean skipped = mins > Db.I.intervalMin + 5;
+            nextText.setText("下一次提醒："
+                    + new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(next))
+                    + "（约 " + mins + " 分钟后）"
+                    + (skipped ? "\n⚠ 当前不在提醒时段 / 处于免打扰，已跳过" : ""));
+            nextText.setTextColor(skipped ? 0xFFE0642C : Ui.SUB);
+        } else {
+            nextText.setText("提醒已关闭");
+            nextText.setTextColor(Ui.SUB);
+        }
+        exactRow.setVisibility(View.VISIBLE);   // 始终保留权限入口（含通知权限）
         buildIntervals();
         buildStrength();
     }

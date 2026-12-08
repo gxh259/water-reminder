@@ -32,6 +32,7 @@ public class Db {
     public int intervalMin = 60;
     public int startHour = 8;
     public int endHour = 22;
+    public boolean allDay = true;   // 默认全天提醒，避免夜间设置后闹钟被排到次日
     public boolean dndOn = false;
     public int dndStart = 12;
     public int dndEnd = 14;
@@ -123,7 +124,7 @@ public class Db {
         drinks.add(new Drink("soda", "汽水", "soda", 0xFFF27C8C, 300));
         cups.addAll(Arrays.asList(100, 150, 200, 250, 300, 500));
         goal = 2000; weight = 60;
-        remindOn = true; intervalMin = 60; startHour = 8; endHour = 22;
+        remindOn = true; intervalMin = 60; startHour = 8; endHour = 22; allDay = true;
         dndOn = false; dndStart = 12; dndEnd = 14;
         sound = true; vibrate = true; vibrateStrength = 2; remindText = DEFAULT_TEXT;
         defaultDrink = "water"; defaultCup = 250;
@@ -147,6 +148,7 @@ public class Db {
         o.put("goal", goal); o.put("weight", weight);
         o.put("remindOn", remindOn); o.put("interval", intervalMin);
         o.put("startHour", startHour); o.put("endHour", endHour);
+        o.put("allDay", allDay);
         o.put("dndOn", dndOn); o.put("dndStart", dndStart); o.put("dndEnd", dndEnd);
         o.put("sound", sound); o.put("vibrate", vibrate);
         o.put("vibrateStrength", vibrateStrength);
@@ -188,6 +190,8 @@ public class Db {
         intervalMin = o.optInt("interval", 60);
         startHour = o.optInt("startHour", 8);
         endHour = o.optInt("endHour", 22);
+        // 旧备份没有该字段 → 默认全天，避免老用户仍被 08:00–22:00 时段挡住
+        allDay = o.optBoolean("allDay", true);
         dndOn = o.optBoolean("dndOn", false);
         dndStart = o.optInt("dndStart", 12);
         dndEnd = o.optInt("dndEnd", 14);

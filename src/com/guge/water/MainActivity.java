@@ -124,8 +124,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Remind.schedule(this);   // 先恢复闹钟，refresh 才能读到真实的到点时间
         refreshAll();
-        Remind.schedule(this);
         hintExactAlarm();
     }
 
@@ -148,7 +148,7 @@ public class MainActivity extends Activity {
     public void dataChanged() {
         Db.I.write();
         refreshAll();
-        Remind.schedule(this);
+        Remind.schedule(this, true);   // 设置变了，必须按新参数重新排程
     }
 
     private void askPermissions() {
@@ -184,6 +184,46 @@ public class MainActivity extends Activity {
                         Uri.parse("package:" + getPackageName())));
             } catch (Exception e) {
                 Ui.toast(this, "请在系统设置中开启精确闹钟");
+            }
+        }
+    }
+
+    /** 关闭电池优化：国产 ROM 常靠它拦截后台闹钟广播。 */
+    public void openBatterySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e2) {
+                Ui.toast(this, "请在系统设置里把本应用设为「不优化电池」");
+            }
+        }
+    }
+
+    /** 一键去开权限：优先补精确闹钟，否则打开通知设置。 */
+    public void openPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            if (am != null && !am.canScheduleExactAlarms()) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:" + getPackageName())));
+                    return;
+                } catch (Exception ignored) { }
+            }
+        }
+        try {
+            Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e2) {
+                Ui.toast(this, "请在系统设置里开启通知权限");
             }
         }
     }
@@ -235,7 +275,7 @@ public class MainActivity extends Activity {
                 String s = new String(bo.toByteArray(), "UTF-8");
                 if (Db.I.importJson(s)) {
                     refreshAll();
-                    Remind.schedule(this);
+                    Remind.schedule(this, true);
                     Toast.makeText(this, "导入成功", Toast.LENGTH_SHORT).show();
                 } else {
                     Toast.makeText(this, "文件格式不正确", Toast.LENGTH_SHORT).show();

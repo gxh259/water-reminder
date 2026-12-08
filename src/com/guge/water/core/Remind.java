@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Build;
 
 import com.guge.water.MainActivity;
@@ -28,11 +29,22 @@ public class Remind {
     public static final int NOTIFY_ID = 1001;
     private static final int REQ_ALARM = 1;
 
+    private static final String PREF = "alarm_state";
+    private static final String KEY_NEXT = "next_at";
+    private static final String KEY_LAST = "last_fire";
+
     public static int flags() {
         int f = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) f |= PendingIntent.FLAG_IMMUTABLE;
         return f;
     }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    public static long nextAt(Context c) { return prefs(c).getLong(KEY_NEXT, 0); }
+    public static long lastFire(Context c) { return prefs(c).getLong(KEY_LAST, 0); }
 
     public static PendingIntent alarmPi(Context c) {
         Intent i = new Intent(c, RemindReceiver.class).setAction(ACTION_REMIND);
@@ -52,19 +64,40 @@ public class Remind {
     public static void cancel(Context c) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am != null) am.cancel(alarmPi(c));
+        prefs(c).edit().remove(KEY_NEXT).apply();
     }
 
-    public static void schedule(Context c) {
+    /**
+     * 恢复已排定的闹钟：时间保持不变，只把闹钟重新挂上。
+     * 旧实现每次都 computeNext(now)，导致每次打开 App 都把提醒往后推一个间隔，永远不响。
+     */
+    public static void schedule(Context c) { schedule(c, false); }
+
+    /**
+     * @param force true = 设置改变 / 刚触发过 / 开机，按当前时间重新计算下一次；
+     *              false = 沿用已排定时间（若已过期则重算）。
+     */
+    public static void schedule(Context c, boolean force) {
         Db.init(c);
-        cancel(c);
-        if (!Db.I.remindOn) return;
-        setAt(c, computeNext(System.currentTimeMillis()));
+        if (!Db.I.remindOn) { cancel(c); return; }
+        long now = System.currentTimeMillis();
+        long stored = prefs(c).getLong(KEY_NEXT, 0);
+        long target = (force || stored <= now + 1000L)
+                ? computeNext(now) : stored;
+        prefs(c).edit().putLong(KEY_NEXT, target).apply();
+        setAt(c, target);   // 每次都重设，保证系统闹钟还在（同时间重复设置是幂等的）
     }
 
     public static void scheduleAt(Context c, long t) {
         Db.init(c);
-        cancel(c);
+        prefs(c).edit().putLong(KEY_NEXT, t).apply();
         setAt(c, t);
+    }
+
+    /** 提醒真正触发后调用：记录触发时间并排下一次。 */
+    public static void onFired(Context c) {
+        prefs(c).edit().putLong(KEY_LAST, System.currentTimeMillis()).apply();
+        schedule(c, true);
     }
 
     private static void setAt(Context c, long t) {
@@ -97,7 +130,9 @@ public class Remind {
             Calendar cal = Calendar.getInstance();
             cal.setTimeInMillis(t);
             int mod = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
-            boolean active = start <= end ? (mod >= start && mod < end) : (mod >= start || mod < end);
+            // allDay=true 时忽略时段限制；免打扰始终生效。
+            boolean active = d.allDay
+                    || (start <= end ? (mod >= start && mod < end) : (mod >= start || mod < end));
             boolean dnd = d.dndOn && inRange(mod, d.dndStart * 60, d.dndEnd * 60);
             if (active && !dnd) return t;
             t += 15 * 60000L;
@@ -153,9 +188,7 @@ public class Remind {
         b.addAction(new Notification.Action.Builder(
                 R.drawable.ic_stat_water, "10分钟后", snoozePi(c)).build());
 
-        // 先清掉同 ID 旧通知，保证按「新通知」处理。
         nm.cancel(NOTIFY_ID);
-        // 未授予通知权限时系统可能直接丢通知，不要让异常影响后续流程。
         try { nm.notify(NOTIFY_ID, b.build()); } catch (Exception ignored) { }
 
         // 声音与振动都由 App 自己触发：不受前台策略、渠道静音、勿扰强度影响。
